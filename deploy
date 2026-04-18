@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Deploy local aems-v2 code to the Raspberry Pi.
+# Usage: ./deploy [user@host]  (default: topcat@aems.local)
+set -euo pipefail
+
+HOST="${1:-topcat@aems.local}"
+REMOTE_DIR="~/aems-v2"
+LOCAL_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+echo "==> Syncing $LOCAL_DIR → $HOST:$REMOTE_DIR"
+rsync -av --delete \
+  --exclude='venv/' \
+  --exclude='__pycache__/' \
+  --exclude='*.pyc' \
+  --exclude='aems.db' \
+  --exclude='aems.db-shm' \
+  --exclude='aems.db-wal' \
+  --exclude='aems.log*' \
+  "$LOCAL_DIR/" \
+  "$HOST:$REMOTE_DIR/"
+
+echo "==> Remote setup"
+ssh "$HOST" bash <<'REMOTE'
+set -euo pipefail
+cd ~/aems-v2
+
+# scipy — use apt package (pre-built for armv6l; much faster than pip build)
+if ! python3 -c "import scipy" 2>/dev/null; then
+  echo "  Installing python3-scipy via apt..."
+  sudo apt-get install -y python3-scipy
+fi
+
+# Create venv on first deploy; reuse on subsequent ones
+if [ ! -f venv/bin/python3 ]; then
+  echo "  Creating venv (--system-site-packages for scipy)..."
+  python3 -m venv --system-site-packages venv
+fi
+
+# tinytuya — always run so upgrades are picked up
+venv/bin/pip install -q --upgrade tinytuya
+
+chmod +x aems
+
+# ── Cron jobs ────────────────────────────────────────────────────────────
+# Idempotent: strip any existing AEMS block then write a fresh one.
+AEMS_DIR="$HOME/aems-v2"
+CRON_BLOCK="# BEGIN aems
+# Every 30 min: fetch + schedule + push today. After 16:30 also retries tomorrow's
+# Agile prices until Octopus publishes them (~17:00), then pre-builds tomorrow.
+# 30-min interval ensures immersion switch (Tuya) responds within one slot window.
+*/30 * * * *  cd $AEMS_DIR && ./aems run >> $AEMS_DIR/aems.log 2>&1
+# END aems"
+
+# Remove old AEMS block (between BEGIN/END markers), then append fresh block
+existing=$(crontab -l 2>/dev/null || true)
+(echo "$existing" | sed '/# BEGIN aems/,/# END aems/d'; echo "$CRON_BLOCK") | crontab -
+echo "  Cron jobs installed:"
+crontab -l | grep -A6 "BEGIN aems" || true
+
+# ── Web UI systemd service ────────────────────────────────────────────────
+SERVICE=/etc/systemd/system/aems-web.service
+if [ ! -f "$SERVICE" ]; then
+  echo "  Installing aems-web systemd service..."
+  sudo tee "$SERVICE" > /dev/null <<SERVICE
+[Unit]
+Description=AEMS web UI
+After=network.target
+
+[Service]
+ExecStart=$AEMS_DIR/venv/bin/python3 $AEMS_DIR/web.py --port 8080
+WorkingDirectory=$AEMS_DIR
+Restart=on-failure
+User=$(whoami)
+
+[Install]
+WantedBy=multi-user.target
+SERVICE
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now aems-web
+  echo "  aems-web service enabled and started."
+fi
+
+# Restart web UI if already running
+if systemctl is-active --quiet aems-web 2>/dev/null; then
+  echo "  Restarting aems-web..."
+  sudo systemctl restart aems-web
+fi
+
+echo "  Done."
+REMOTE
+
+echo "==> Deploy complete."

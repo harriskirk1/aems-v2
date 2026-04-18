@@ -1,0 +1,51 @@
+{
+  "_comment": "Copy this file to config.json and fill in your real values. config.json is gitignored.",
+
+  "fox_api_key":   "YOUR_FOXESS_OPENAPI_KEY",
+  "fox_device_sn": "YOUR_INVERTER_SERIAL_NUMBER",
+
+  "solcast_api_key":    "YOUR_SOLCAST_API_KEY",
+  "solcast_resource_id": "YOUR_ROOFTOP_RESOURCE_ID",
+
+  "octopus_api_key":    "YOUR_OCTOPUS_API_KEY",
+  "octopus_postcode":   "YOUR_POSTCODE",
+
+  "_comment_tariff": "octopus_tariff_code is optional — auto-discovered from postcode if omitted",
+
+  "battery": {
+    "capacity_kwh":         10.0,
+    "min_soc_pct":          10,
+    "charge_rate_kw":       5.0,
+    "default_start_soc_pct": 50.0
+  },
+
+  "economics": {
+    "export_rate_pence":           12.0,
+    "battery_wear_pence_per_kwh":  5.0,
+    "efficiency":                  0.9,
+    "inverter_max_ac_kw":          6.0
+  },
+
+  "_comment_tuya": "Tuya immersion switches — cloud API (same as Home Assistant). Get api_key/api_secret from iot.tuya.com > Cloud > project > Overview. Region: eu (UK/Europe). threshold_pence: switch ON when price <= this value. main: 6.0p = cheaper than gas. guest: 0.0p = free/negative only.",
+  "tuya": {
+    "api_key":    "YOUR_TUYA_ACCESS_ID",
+    "api_secret": "YOUR_TUYA_ACCESS_SECRET",
+    "region":     "eu",
+    "switches": {
+      "main":  {"device_id": "YOUR_MAIN_IMMERSION_DEVICE_ID",  "threshold_pence": 6.0},
+      "guest": {"device_id": "YOUR_GUEST_IMMERSION_DEVICE_ID", "threshold_pence": 0.0}
+    }
+  },
+
+  "peak_window_start": "16:00",
+  "peak_window_end":   "19:00",
+  "_comment_protect": "Hours before peak where battery export is blocked. Deferred export happens after peak at identical 12p rate with no profit loss.",
+  "pre_peak_protect_hours": 4,
+
+  "daily_load_kwh": 22.0,
+
+  "_comment_holidays": "Holiday mode: load profile is replaced with a flat estimate for the date range. load_kwh_per_slot: 350W continuous = 0.175 kWh per 30-min slot. Multiple windows supported.",
+  "holidays": [
+    {"start": "2026-07-01", "end": "2026-08-15", "load_kwh_per_slot": 0.175}
+  ]
+}

@@ -1,0 +1,159 @@
+AEMS v2 — Cheat Sheet
+=====================
+All commands run from:  cd ~/aems-v2
+All python commands use the venv wrapper:  ./aems  (not python3 aems.py directly)
+
+
+DAILY OPERATIONS
+----------------
+
+./aems run
+  Full cron cycle: fetch today's data, build schedule, push to inverter + Tuya switch.
+  Runs automatically every 30 min via cron. Run manually to force an immediate update.
+
+./aems run --dry-run
+  Same as above but does NOT push to FoxESS or Tuya. Safe for testing.
+
+./aems schedule --date 2026-04-18
+  Build and display schedule for a date using data already in SQLite. No API calls.
+
+./aems schedule --date 2026-04-18 --push
+  Build schedule and push it to the inverter immediately.
+
+./aems fetch --date 2026-04-18
+  Fetch Agile prices, Solcast PV, and FoxESS SOC for one date. Does not build a schedule.
+
+./aems fetch --backfill
+  Fetch last 7 days of data. Use after reinstall or to recover from gaps.
+
+./aems fetch --date 2026-04-18 --force
+  Re-fetch a date even if data is already stored (overwrites existing).
+
+./aems show --date 2026-04-18
+  Show all raw data (prices, PV, SOC, schedule) for a date in one table.
+
+./aems dates
+  List which dates have data in SQLite and how many entries per table.
+
+./aems test
+  Test connectivity to Octopus, FoxESS, and check Solcast data in SQLite.
+  Does NOT burn Solcast API calls.
+
+
+LOGS
+----
+
+tail -f ~/aems-v2/aems.log
+  Watch the log live as cron runs.
+
+tail -50 ~/aems-v2/aems.log
+  Show the last 50 lines of the log.
+
+grep -i error ~/aems-v2/aems.log
+  Find all error lines in the log.
+
+grep -i "FAILED\|error\|errno" ~/aems-v2/aems.log | tail -20
+  Show recent failures across all API calls.
+
+grep "FoxESS\|fox" ~/aems-v2/aems.log | tail -20
+  Show recent FoxESS-related log lines.
+
+
+DATABASE (SQLite via Python — sqlite3 not installed)
+----------------------------------------------------
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'~/aems-v2')
+import db
+print(db.available_dates())
+"
+  List dates stored per table.
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'.'); import db
+for r in db.get_fox('2026-04-18'): print(r)
+"
+  Show fox_battery SOC readings for today (replace date as needed).
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'.'); import db
+for r in db.get_recent_events(20): print(r)
+"
+  Show last 20 API events (same data as the web UI status page event log).
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'.'); import db
+for r in db.get_api_summary(): print(r)
+"
+  Show last ok/error per API action (same as web UI status page health panel).
+
+venv/bin/python3 << 'EOF'
+import sys; sys.path.insert(0,'.')
+import db
+rows = db.get_schedule('2026-04-18')
+for r in rows: print(r['slot'], r['slot_start'], r['work_mode'], r['projected_soc'])
+EOF
+  Show saved schedule slots for a date.
+
+
+TUYA IMMERSION SWITCH
+----------------------
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'.'); import json, tuya_switch
+cfg = json.load(open('config.json')).get('tuya')
+bank = tuya_switch.ImmersionSwitchBank.from_config(cfg)
+print(bank.set_for_slot(0.0))   # pass price in pence — 0.0 = free, forces ON if threshold >= 0
+"
+  Manually test Tuya switch. Change price to test on/off thresholds.
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'.'); import json, tuya_switch
+cfg = json.load(open('config.json')).get('tuya')
+bank = tuya_switch.ImmersionSwitchBank.from_config(cfg)
+print(bank.set_for_slot(99.0))  # high price forces OFF
+"
+  Force all Tuya switches OFF.
+
+
+FOXESS
+------
+
+venv/bin/python3 -c "
+import sys; sys.path.insert(0,'.'); import json, foxess
+cfg = json.load(open('config.json'))
+print(foxess.get_live_soc(cfg['fox_api_key'], cfg['fox_device_sn']))
+"
+  Fetch current battery SOC directly from FoxESS API.
+
+
+SYSTEM
+------
+
+crontab -l
+  Show installed cron jobs. AEMS should show */30 * * * *.
+
+sudo systemctl status aems-web
+  Check if the web UI service is running.
+
+sudo systemctl restart aems-web
+  Restart the web UI (needed after deploy if it doesn't auto-restart).
+
+sudo systemctl stop aems-web
+  Stop the web UI.
+
+df -h ~/aems-v2/
+  Check disk space (SQLite DB and logs live here).
+
+ls -lh ~/aems-v2/aems.db
+  Show database file size (should stay small — 7-day rolling window).
+
+
+WEB UI
+------
+
+Runs on:  http://aems.local:8080/
+Status:   http://aems.local:8080/status
+Schedule: http://aems.local:8080/schedule/2026-04-18
+
+Auto-refreshes every 5 minutes. No-cache headers set — each refresh is live data.

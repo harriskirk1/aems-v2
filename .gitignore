@@ -1,0 +1,18 @@
+# Secrets — never commit
+config.json
+tinytuya.json
+
+# Database and logs
+aems.db
+aems.db-shm
+aems.db-wal
+aems.log*
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# macOS
+.DS_Store
